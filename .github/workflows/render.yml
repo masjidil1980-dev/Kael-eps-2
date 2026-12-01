@@ -1,0 +1,67 @@
+name: Render Episode 2
+on:
+  workflow_dispatch:
+    inputs:
+      bentuk:
+        description: Bentuk video
+        type: choice
+        default: vertikal-1080x1920
+        options: [vertikal-1080x1920, horizontal-1920x1080, uji-cepat-360x640]
+env:
+  BAGIAN: 20
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        i: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cari proyek (boleh berupa ZIP di repo)
+        run: |
+          if ls *Ep2*.zip >/dev/null 2>&1; then rm -rf _ep2 && unzip -o -q "$(ls *Ep2*.zip | head -1)" -d _ep2; fi
+          echo "DIR=$(dirname "$(grep -l 'Episode 2' $(find . -name main.js -not -path '*/node_modules/*') | head -1)")/.." >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Pasang browser
+        run: |
+          cd "$DIR"
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y -q fonts-liberation fonts-dejavu
+      - name: Render bagian ${{ matrix.i }}
+        run: |
+          cd "$DIR"
+          case "${{ inputs.bentuk }}" in
+            horizontal*) export W=1920 H=1080 ;;
+            uji*) export W=360 H=640 ;;
+            *) export W=1080 H=1920 ;;
+          esac
+          node render.mjs chunk ${{ matrix.i }}/$BAGIAN "$GITHUB_WORKSPACE/frames"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.i }}
+          path: frames
+          retention-days: 1
+          compression-level: 0
+  gabung:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cari proyek
+        run: |
+          if ls *Ep2*.zip >/dev/null 2>&1; then rm -rf _ep2 && unzip -o -q "$(ls *Ep2*.zip | head -1)" -d _ep2; fi
+          echo "DIR=$(dirname "$(grep -l 'Episode 2' $(find . -name main.js -not -path '*/node_modules/*') | head -1)")/.." >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with: { pattern: frames-*, path: frames, merge-multiple: true }
+      - name: Gabung video + audio
+        run: |
+          which ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          bash "$DIR/tools/finish.sh" frames "$DIR/audio/mix.m4a" Akademi_Etelgard_Ep2.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Akademi-Etelgard-Episode-2
+          path: Akademi_Etelgard_Ep2.mp4
